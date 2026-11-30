@@ -117,6 +117,11 @@ label.f{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px;font-w
 .tag.staff{color:var(--ridge);border-color:var(--ridge)}
 .tag.leave{color:var(--warn);border-color:var(--warn)}
 .tag.reg{color:var(--ok);border-color:var(--ok)}
+.tag.grace{color:var(--sat);border-color:var(--sat)}
+.gbox{margin-top:14px;border:1px dashed var(--sat);border-radius:10px;padding:10px 12px;background:var(--bg)}
+.gbox h4{margin:0 0 4px;font-size:14px;color:var(--sat)}
+.gbox .grow2{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}
+.gbox input[type=date]{width:auto}
 .rg{display:block;font-size:9.5px;font-weight:700;color:var(--ridge);line-height:1.2;white-space:nowrap}
 .rg.mt{color:var(--sat)}
 .lv-out .mname{background:var(--bad);color:var(--surface)}
@@ -364,6 +369,12 @@ dialog::backdrop{background:rgba(10,20,14,.45)}
   <textarea id="copyText" rows="14" style="margin-top:10px;font-size:14px"></textarea>
   <div class="dlg-foot"><button class="btn" id="copyClose">닫기</button><button class="btn primary" id="copyDo">복사하기</button></div>
 </div></dialog>
+<dialog id="pinDlg"><div class="dlg">
+  <h2>방장 PIN</h2>
+  <p class="sub" id="pinMsg">유예 승인은 방장 PIN이 필요해요.</p>
+  <input type="password" id="pinIn" inputmode="numeric" style="margin-top:12px" autocomplete="off">
+  <div class="dlg-foot"><button class="btn" id="pinNo">취소</button><button class="btn primary" id="pinOk">확인</button></div>
+</div></dialog>
 <dialog id="pwDlg"><div class="dlg">
   <h2>운영진 비밀번호</h2>
   <p class="sub">한 번 입력하면 이 기기에서는 다시 묻지 않아요.</p>
@@ -452,6 +463,10 @@ function statusOf(m){
     if(e.date<=t&&attended(e,m.id)){const d=addDays(e.date,cyc(e));if(!deadline||d>deadline)deadline=d}
   }
   if(!deadline)deadline=addDays(m.since||t,m.leave?leaveD:c.exit);
+  // 방장 유예: 지정한 날까지는 퇴장 기한을 미뤄 줌
+  const graceUntil=m.grace&&m.grace.until?m.grace.until:null;
+  const graceActive=!!graceUntil&&graceUntil>=t;
+  if(graceUntil&&graceUntil>deadline)deadline=graceUntil;
   const normalDl=last?addDays(last.date,m.leave?leaveD:c.exit):null;
   const regularExt=!m.leave&&!!last&&deadline>normalDl;
   // 퇴장 기한까지 남은 날을 일반 기준(exit일)으로 환산한 경과일
@@ -459,11 +474,11 @@ function statusOf(m){
   let level=eff>=c.danger?"bad":eff>=c.caution?"warn":"ok";
   const exit=eff>=c.exit;
   let newbie=null;
-  if(m.newbie&&!m.leave&&!count){const jd=Math.max(0,diffDays(m.since||t,t));newbie={left:c.newbieDays-jd,failed:jd>=c.newbieDays}}
+  if(m.newbie&&!m.leave&&!graceActive&&!count){const jd=Math.max(0,diffDays(m.since||t,t));newbie={left:c.newbieDays-jd,failed:jd>=c.newbieDays}}
   const out=exit||!!(newbie&&newbie.failed);
   if(out)level="out";
   const remain=Math.min(c.exit-eff,newbie?newbie.left:Infinity);
-  return {last,days,eff,deadline,level,count,warned:eff>=c.warn,toWarn:c.warn-eff,warnAt:c.warn,exitAt:c.exit,exit,newbie,out,staff:false,leave:!!m.leave,regularExt:regularExt&&!exit,remain};
+  return {last,days,eff,deadline,level,count,warned:eff>=c.warn,toWarn:c.warn-eff,warnAt:c.warn,exitAt:c.exit,exit,newbie,out,staff:false,leave:!!m.leave,regularExt:regularExt&&!exit&&!graceActive,graceActive,graceUntil,remain};
 }
 function monthStats(y,m){
   const pre=y+"-"+pad(m+1)+"-";
@@ -500,12 +515,13 @@ function renderMembers(){
     const last=s.last?`${md(s.last.date)} ${esc(s.last.place||"장소 미기재")} · ${s.days}일 전`:`산행 기록 없음 · 기준일부터 ${s.days}일`;
     let badge;
     if(s.staff)badge="기간 제한 없음";
+    else if(s.graceActive)badge=`유예 D-${diffDays(today(),s.graceUntil)}`;
     else if(s.newbie&&s.newbie.failed)badge="신입 미참여";
     else if(s.exit)badge=`퇴장 대상 ${s.days}일`;
     else if(s.newbie)badge=`첫 산행 D-${s.newbie.left}`;
     else if(s.warned){const over=s.eff-s.warnAt;badge=over===0?"오늘 경고":`경고 +${over}일`}
     else badge=`경고까지 ${s.toWarn}일`;
-    return `<li><button class="mrow lv-${s.level}" data-mid="${esc(m.id)}"><span class="mname">${esc(m.name)}${s.staff?'<span class="tag staff">운영진</span>':''}${s.leave?'<span class="tag leave">휴식</span>':''}${s.regularExt?'<span class="tag reg">정기산행</span>':''}${s.newbie?'<span class="tag">신입</span>':''}${nameCnt[norm(m.name)]>1?'<span class="dupflag">중복?</span>':''}</span><span class="mlast"><b>${view.m+1}월 ${ms.per[m.id]||0}회</b>${last}</span><span class="mbadge">${badge}</span></button></li>`;
+    return `<li><button class="mrow lv-${s.level}" data-mid="${esc(m.id)}"><span class="mname">${esc(m.name)}${s.staff?'<span class="tag staff">운영진</span>':''}${s.leave?'<span class="tag leave">휴식</span>':''}${s.graceActive?`<span class="tag grace">유예 ~${md(s.graceUntil)}</span>`:''}${s.regularExt?'<span class="tag reg">정기산행</span>':''}${s.newbie?'<span class="tag">신입</span>':''}${nameCnt[norm(m.name)]>1?'<span class="dupflag">중복?</span>':''}</span><span class="mlast"><b>${view.m+1}월 ${ms.per[m.id]||0}회</b>${last}</span><span class="mbadge">${badge}</span></button></li>`;
   }).join("");
 }
 
@@ -638,6 +654,26 @@ document.querySelectorAll("[data-sort]").forEach(b=>b.addEventListener("click",(
 
 let memId=null;
 $("#memberList").addEventListener("click",e=>{const b=e.target.closest("[data-mid]");if(b)openMember(b.dataset.mid)});
+function graceBoxHtml(m){
+  const g=m.grace||{}, t=today(), active=g.until&&g.until>=t;
+  if(active)return `<div class="gbox"><h4>방장 유예 중</h4><p class="sub" style="margin:0">${dayLabel(g.until)}까지 퇴장 기한을 미뤄 줬어요.${g.reason?` 사유: ${esc(g.reason)}`:""}${g.at?` (승인 ${md(g.at)})`:""}</p>
+    <div class="grow2"><button class="btn small needs-write" id="gClear">유예 해제</button></div></div>`;
+  return `<div class="gbox"><h4>방장 유예 (개인 사정)</h4><p class="sub" style="margin:0">정한 날까지는 참석이 없어도 퇴장 대상이 되지 않아요. 그날이 지나면 원래 기준으로 돌아가요.${g.until?` 지난 유예: ${md(g.until)}까지`:""}</p>
+    <div class="grow2"><button class="btn small" data-gd="30">+30일</button><button class="btn small" data-gd="60">+60일</button><button class="btn small" data-gd="90">+90일</button><input type="date" id="gUntil" aria-label="유예 종료일"></div>
+    <input type="text" id="gReason" placeholder="사유 (예: 부상 회복, 출장)" style="margin-top:6px">
+    <div class="grow2"><button class="btn small primary needs-write" id="gApply">유예 적용</button></div></div>`;
+}
+async function sha(t){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("sallang-owner:"+t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
+function askPin(msg){return new Promise(res=>{const d=$("#pinDlg");$("#pinMsg").textContent=msg;$("#pinIn").value="";
+  const done=v=>{$("#pinOk").onclick=$("#pinNo").onclick=null;$("#pinIn").onkeydown=null;d.onclose=null;if(d.open)d.close();res(v)};
+  $("#pinOk").onclick=()=>done($("#pinIn").value.trim());$("#pinNo").onclick=()=>done(null);d.onclose=()=>done(null);
+  $("#pinIn").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();done($("#pinIn").value.trim())}};d.showModal();$("#pinIn").focus()})}
+// 방장 PIN이 설정돼 있으면 확인
+async function ownerOk(){
+  const h=cfg().ownerPin; if(!h)return true;
+  const p=await askPin("유예 승인은 방장 PIN이 필요해요."); if(p==null)return false;
+  if(await sha(p)===h)return true; toast("PIN이 맞지 않아요"); return false;
+}
 function openMember(id){
   memId=id; const m=state.members[id]; if(!m)return; const s=statusOf(m);
   const hist=Object.values(state.events).filter(e=>(e.attendees||[]).includes(id)).sort((a,b)=>b.date.localeCompare(a.date));
@@ -653,6 +689,7 @@ function openMember(id){
     <label class="chk"><input type="checkbox" id="mNew" ${m.newbie?"checked":""}> 신입 회원 (가입 ${cfg().newbieDays}일 안에 첫 산행 필요)</label>
     <label class="chk"><input type="checkbox" id="mStaff" ${m.staff?"checked":""}> 운영진 (참석 기간 제한 없음)</label>
     <label class="chk"><input type="checkbox" id="mLeave" ${m.leave?"checked":""}> 휴식 회원 (개인 사정으로 출석 유예, 퇴장 기준 ${cfg().leaveDays}일)</label>
+    ${graceBoxHtml(m)}
     <label class="f" for="mMemo">메모</label><textarea id="mMemo" rows="2" placeholder="휴식 사유, 복귀 예정 시기 등">${esc(m.memo||"")}</textarea>
     <label class="f">최근 6개월 참석 ${hosted?`<span style="font-weight:400">(벙 개설 ${hosted}회)</span>`:""}</label>
     <div class="bars">${bars.map(b=>`<div class="bar"><span>${b.n}</span><i style="height:${Math.round(b.n/maxB*64)+2}px"></i>${b.label}</div>`).join("")}</div>
@@ -665,6 +702,18 @@ $("#memBody").addEventListener("click",async e=>{
   const b=e.target.closest("button");if(!b)return;
   const m=state.members[memId];
   if(b.id==="mClose")$("#memDlg").close();
+  if(b.dataset.gd){const u=$("#gUntil");if(u)u.value=addDays(today(),+b.dataset.gd);return}
+  if(b.id==="gApply"){
+    const until=$("#gUntil").value, reason=$("#gReason").value.trim();
+    if(!until||until<today()){toast("유예 종료일을 오늘 이후로 골라 주세요");return}
+    if(!await ownerOk())return;
+    writeDoc("members",memId,Object.assign({},state.members[memId],{grace:{until,reason,at:today()}}));
+    renderAll();openMember(memId);toast(`${dayLabel(until)}까지 유예했어요`);return}
+  if(b.id==="gClear"){
+    if(!await ownerOk())return;
+    const g=Object.assign({},(state.members[memId]||{}).grace||{});g.until=addDays(today(),-1);
+    writeDoc("members",memId,Object.assign({},state.members[memId],{grace:g}));
+    renderAll();openMember(memId);toast("유예를 해제했어요");return}
   if(b.id==="mSave"){const name=$("#mName").value.trim().replace(/\s+/g," ");if(!name){toast("이름을 입력해 주세요");return}
     const d=findDup(name,memId);if(d){toast(`‘${d.name}’ 님과 이름이 겹쳐요. 다르게 입력해 주세요`);return}
     writeDoc("members",memId,Object.assign({},m,{name,since:$("#mSince").value||m.since,memo:$("#mMemo").value.trim(),newbie:$("#mNew").checked,staff:$("#mStaff").checked,leave:$("#mLeave").checked}));$("#memDlg").close();renderAll();toast("저장했어요")}
@@ -685,11 +734,12 @@ $("#btnCfg").addEventListener("click",()=>{
     <label class="f" for="cNew">신입 첫 산행 기한 (가입 후 일)</label><input type="number" id="cNew" min="1" value="${c.newbieDays}">
     <label class="f" for="cLeave">휴식 회원 퇴장 기준 (일)</label><input type="number" id="cLeave" min="1" value="${c.leaveDays}">
     <label class="f" for="cReg">정기산행 참석자 활동 주기 (일)</label><input type="number" id="cReg" min="1" value="${c.regularDays}">
+    <label class="f" for="cPin">방장 PIN <span style="font-weight:400">${c.ownerPin?"설정됨. 바꾸려면 새 PIN 입력":"유예 승인에 쓰여요. 숫자 4자리 이상"}</span></label><input type="password" id="cPin" inputmode="numeric" autocomplete="new-password" placeholder="${c.ownerPin?"그대로 두려면 비워 두세요":"설정 안 함"}">
     <label class="f" for="cVer">발사진 인증 적용 시작일 <span style="font-weight:400">이 날 이후 일정은 인증해야 출석 인정</span></label><input type="date" id="cVer" value="${esc(c.verifyFrom||"")}">
     <div class="dlg-foot"><button class="btn" id="cClose">닫기</button><button class="btn primary needs-write" id="cSave">저장</button></div>`;
   $("#cfgDlg").showModal();
 });
-$("#cfgBody").addEventListener("click",e=>{
+$("#cfgBody").addEventListener("click",async e=>{
   const b=e.target.closest("button");if(!b)return;
   if(b.id==="cClose")$("#cfgDlg").close();
   if(b.id==="cSave"){
@@ -698,8 +748,14 @@ $("#cfgBody").addEventListener("click",e=>{
     const ex=+$("#cExit").value,nb=+$("#cNew").value,lv=+$("#cLeave").value;
     if(!(ex>0&&nb>0)){toast("퇴장 기준과 신입 기한을 확인해 주세요");return}
     const next=Object.assign({},cfg(),{clubName:$("#cName").value.trim()||DEF.clubName,caution:cau,warn:w,danger:d,exit:ex,newbieDays:nb,leaveDays:lv>0?lv:90,regularDays:(+$("#cReg").value>0?+$("#cReg").value:90),verifyFrom:$("#cVer").value||""});delete next.id;
+    const np=($("#cPin").value||"").trim();
+    if(np){
+      if(!/^\d{4,8}$/.test(np)){toast("방장 PIN은 숫자 4~8자리로 넣어 주세요");return}
+      if(cfg().ownerPin&&!await ownerOk())return;
+      next.ownerPin=await sha(np);
+    }
     writeDoc("config","main",next);
-    $("#cfgDlg").close();renderAll();toast("기준을 바꿨어요");
+    $("#cfgDlg").close();renderAll();toast(np?"기준과 방장 PIN을 바꿨어요":"기준을 바꿨어요");
   }
 });
 
@@ -1108,7 +1164,7 @@ function onRemote(col){
     if(!dirty&&!focusIn){if(selSettle)loadDraft();renderSettleEditor()}
   }
 }
-const APP_VER="1.8";
+const APP_VER="1.9";
 function setSync(t){$("#sync").textContent=t+"  (앱 버전 "+APP_VER+")"}
 
 /* ---------- boot (앱: 구글 시트 API) ---------- */
