@@ -538,7 +538,7 @@ function renderCalendar(){
   for(let i=0;i<total;i++){
     const d=new Date(view.y,view.m,1-start+i), ds=fmt(d);
     const cls=["cell"]; if(d.getMonth()!==view.m)cls.push("out"); if(d.getDay()===0)cls.push("sun"); if(d.getDay()===6)cls.push("sat"); if(ds===t)cls.push("today");
-    const evs=(map[ds]||[]).map(e=>`<span class="ev"><span class="evp">${esc(e.place||"산행")} </span>${needsVerify(e)?`인증 ${attendedIds(e).length}/${(e.attendees||[]).length}`:(e.attendees||[]).length+"명"}</span>`).join("");
+    const evs=(map[ds]||[]).map(e=>`<span class="ev"><span class="evp">${esc(e.place||"산행")} </span>${(e.attendees||[]).length}명</span>`).join("");
     h+=`<button class="${cls.join(" ")}" data-date="${ds}" aria-label="${dayLabel(ds)}${map[ds]?", 기록 "+map[ds].length+"건":""}"><span class="dn">${d.getDate()}</span>${isFourthSun(ds)?'<span class="rg">정기산행</span>':isSecondFri(ds)?'<span class="rg mt">정기모임</span>':""}${evs}</button>`;
   }
   $("#calGrid").innerHTML=h;
@@ -1164,7 +1164,7 @@ function onRemote(col){
     if(!dirty&&!focusIn){if(selSettle)loadDraft();renderSettleEditor()}
   }
 }
-const APP_VER="1.9";
+const APP_VER="2.0";
 function setSync(t){$("#sync").textContent=t+"  (앱 버전 "+APP_VER+")"}
 
 /* ---------- boot (앱: 구글 시트 API) ---------- */
